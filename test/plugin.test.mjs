@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import test from 'node:test';
+import vm from 'node:vm';
+
+const context = vm.createContext({});
+vm.runInContext(readFileSync(new URL('../src/index.js', import.meta.url), 'utf8'), context);
+const plugin = context.meloxPlugin;
+
+test('passes search paging to the host and returns an indexed handle for playback', async () => {
+  const id = 'a'.repeat(64);
+  const page = {items: [{id, title: 'Song', artists: [{name: 'Artist'}]}], page: 2, pageSize: 10, hasMore: false};
+  assert.equal(await plugin.search(' Song ', 2, 10, {localMedia: {search(...args) {
+    assert.deepEqual(args, ['Song', 2, 10]);
+    return page;
+  }}}), page);
+  const result = await plugin.resolvePlayback(page.items[0]);
+  assert.equal(result.type, 'localTrack');
+  assert.equal(result.id, id);
+  assert.equal((await plugin.resolvePlayback({id: 'content://media/1'})).type, 'unavailable');
+});
