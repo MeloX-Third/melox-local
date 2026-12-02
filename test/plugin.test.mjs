@@ -19,3 +19,15 @@ test('passes search paging to the host and returns an indexed handle for playbac
   assert.equal(result.id, id);
   assert.equal((await plugin.resolvePlayback({id: 'content://media/1'})).type, 'unavailable');
 });
+
+test('reads and writes favorites for the same indexed track', async () => {
+  const track = { id: 'a'.repeat(64) };
+  let favorite = false;
+  const host = { localMedia: {
+    isFavorite(id) { assert.equal(id, track.id); return favorite; },
+    setFavorite(id, value) { assert.equal(id, track.id); favorite = value; },
+  } };
+  assert.equal(await plugin.isFavorite(track, host), false);
+  await plugin.setFavorite(track, true, host);
+  assert.equal(await plugin.isFavorite(track, host), true);
+});
