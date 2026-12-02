@@ -1,9 +1,22 @@
 {
   "id": "org.melox.local",
   "name": "本地音乐",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "apiVersion": 1,
   "entry": "index.js",
-  "capabilities": ["localMedia", "search", "playback", "lyrics", "favorites"],
+  "capabilities": [
+    "localMedia",
+    "search",
+    "playback",
+    "lyrics",
+    "favorites",
+    "playlists",
+    "playlistWrite",
+    "playlistCreate",
+    "playlistRename",
+    "playlistDelete",
+    "playlistRemoveMember",
+    "playlistReorder"
+  ],
   "networkDomains": []
 }

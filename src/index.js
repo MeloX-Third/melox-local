@@ -17,3 +17,7 @@ globalThis.meloxPlugin = {
     return { type: 'localTrack', id: track.id };
   },
 };
+
+for (const method of ["playlists", "writablePlaylists", "searchPlaylists", "playlistDetail", "createPlaylist", "renamePlaylist", "deletePlaylist", "addTrackToPlaylist", "removePlaylistMember", "movePlaylistMember"]) {
+  meloxPlugin[method] = (...args) => args.at(-1).localMedia.playlist();
+}

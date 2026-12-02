@@ -31,3 +31,10 @@ test('reads and writes favorites for the same indexed track', async () => {
   await plugin.setFavorite(track, true, host);
   assert.equal(await plugin.isFavorite(track, host), true);
 });
+
+test('playlist operations use the scoped host request', async () => {
+  const response = { id: 'playlist', title: 'Local songs' };
+  const host = { localMedia: { playlist: async () => response } };
+  assert.equal(await plugin.createPlaylist('Local songs', host), response);
+  assert.equal(await plugin.playlistDetail('playlist', 1, 10, host), response);
+});
