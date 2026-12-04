@@ -1,11 +1,12 @@
 {
   "id": "org.melox.local",
   "name": "本地音乐",
-  "version": "0.1.3",
+  "version": "0.2.0",
   "apiVersion": 1,
   "entry": "index.js",
   "capabilities": [
     "localMedia",
+    "ui",
     "search",
     "playback",
     "lyrics",
@@ -16,7 +17,26 @@
     "playlistRename",
     "playlistDelete",
     "playlistRemoveMember",
-    "playlistReorder"
+    "playlistReorder",
+    "albums",
+    "artists"
+  ],
+  "contributions": [
+    {
+      "id": "scan",
+      "title": "本地音乐管理",
+      "slot": "library"
+    },
+    {
+      "id": "home-scan",
+      "title": "扫描本地音乐",
+      "slot": "home"
+    },
+    {
+      "id": "recognize",
+      "title": "听歌识曲匹配",
+      "slot": "songMenu"
+    }
   ],
   "networkDomains": []
 }
