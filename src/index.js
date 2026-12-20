@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
+const scanSummary = ({total, added, updated, removed, incompleteSources}) =>
+  `共 ${total} 首（新增 ${added} / 更新 ${updated} / 移除 ${removed}）${incompleteSources > 0 ? `；${incompleteSources} 个来源暂不可读，已保留原记录` : ''}`;
 globalThis.meloxPlugin = {
   async search(query, page, pageSize, host) {
     return host.localMedia.search(query.trim(), page, pageSize);
@@ -28,20 +30,29 @@ globalThis.meloxPlugin = {
         ],
       };
     }
-    const lastScan = await host.storage.get('last_scan');
+    const scan = await host.localMedia.scanStatus?.();
+    const running = scan?.state === 'running';
+    const lastScan = scan?.state === 'complete' ? scanSummary(scan) : await host.storage.get('last_scan');
+    const status = running ? '正在后台扫描……' : scan?.state === 'failed' ? '扫描未完成，请检查权限或目录后重试' : lastScan;
     return {
       title: '本地音乐管理',
       template: 'settings',
+      ...(running ? {pollIntervalMs: 2000} : {}),
       controls: [
-        { id: 'scan_status', type: 'status', label: '曲库状态', value: lastScan ?? '点击下方按钮扫描设备音频与同目录歌词' },
-        { id: 'do_scan', type: 'button', label: '立即扫描本地音乐' },
+        { id: 'scan_status', type: 'status', label: '曲库状态', value: status ?? '点击下方按钮扫描设备音频与同目录歌词' },
+        { id: 'do_scan', type: 'button', label: '立即扫描本地音乐', disabled: running },
       ],
     };
   },
   async uiAction(request, host) {
-    if (request.control === 'do_scan') {
+    if (['scan', 'home-scan', 'service-scan'].includes(request.entry) && request.page === request.entry &&
+        !request.scope && request.control === 'do_scan') {
+      if (host.localMedia.scanStart) {
+        await host.localMedia.scanStart();
+        return {message: '已开始后台扫描', refresh: true};
+      }
       const result = await host.localMedia.scan();
-      const summary = `共 ${result.total} 首（新增 ${result.added} / 更新 ${result.updated} / 移除 ${result.removed}）`;
+      const summary = scanSummary(result);
       await host.storage.set('last_scan', summary);
       return { message: `扫描完成：${summary}`, refresh: true };
     }

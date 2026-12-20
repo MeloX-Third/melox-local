@@ -99,3 +99,42 @@ test('ui triggers host local scan and track recognition without network access',
   const recRes = await plugin.uiAction({ entry: 'recognize', page: 'recognize', index: 1, query: '', scope: { type: 'track', id: trackId }, control: 'do_recognize' }, host);
   assert.match(recRes.message, /Recognized - Artist/);
 });
+
+test('reviewed background scan polls status without replaying the scan button', async () => {
+  let state = {state:'idle'};
+  let starts = 0;
+  const host = {storage:{get: async () => null}, localMedia:{
+    scanStart: async () => { starts++; return state = {state:'running'}; },
+    scanStatus: async () => state,
+    scan: async () => { throw new Error('must not use synchronous scan'); },
+  }};
+  const request = { entry:'scan', page:'scan', index:1, query:'' };
+  const first = await plugin.uiPage(request, host);
+  assert.equal(first.pollIntervalMs, undefined);
+  assert.equal((await plugin.uiAction({...request, control:'do_scan'},host)).refresh,true);
+  const running = await plugin.uiPage(request,host);
+  assert.equal(running.pollIntervalMs, 2000);
+  assert.equal(running.controls.find(x => x.id === 'do_scan').disabled,true);
+  assert.equal(starts, 1);
+  state = { state:'complete', total:8, added:1, updated:0, removed:0, incompleteSources:1 };
+  const complete = await plugin.uiPage(request,host);
+  assert.match(complete.controls[0].value,/保留原记录/);
+  assert.equal(complete.pollIntervalMs,undefined);
+  assert.equal(starts, 1);
+});
+
+
+test('the music services scan row uses the same guarded background action', async () => {
+  const manifest = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'));
+  const entry = manifest.contributions.find(item => item.slot === 'services');
+  assert.equal(entry.id, 'service-scan');
+  let starts = 0;
+  const host = { storage: { get: async () => null }, localMedia: { scanStart: async () => { starts++; } } };
+  const request = { entry: entry.id, page: entry.id, index: 1, query: '' };
+  const page = await plugin.uiPage(request, host);
+  assert.ok(page.controls.some(control => control.id === 'do_scan'));
+  assert.equal((await plugin.uiAction({ ...request, page: 'scan', control: 'do_scan' }, host)).refresh, false);
+  assert.equal((await plugin.uiAction({ ...request, scope: { type: 'track', id: 'x' }, control: 'do_scan' }, host)).refresh, false);
+  assert.equal((await plugin.uiAction({ ...request, control: 'do_scan' }, host)).refresh, true);
+  assert.equal(starts, 1);
+});

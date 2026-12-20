@@ -1,7 +1,7 @@
 {
   "id": "org.melox.local",
   "name": "本地音乐",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "apiVersion": 1,
   "entry": "index.js",
   "capabilities": [
@@ -31,6 +31,11 @@
       "id": "home-scan",
       "title": "扫描本地音乐",
       "slot": "home"
+    },
+    {
+      "id": "service-scan",
+      "title": "扫描本地音乐",
+      "slot": "services"
     },
     {
       "id": "recognize",
