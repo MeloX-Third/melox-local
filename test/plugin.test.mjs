@@ -138,3 +138,18 @@ test('the music services scan row uses the same guarded background action', asyn
   assert.equal((await plugin.uiAction({ ...request, control: 'do_scan' }, host)).refresh, true);
   assert.equal(starts, 1);
 });
+
+test('never delegates raw paths, foreign IDs or cross-entry actions to media brokers', async () => {
+  const forbidden = new Proxy({}, {get() {throw Error('broker invoked')}});
+  const host = {localMedia: forbidden, storage: forbidden};
+  for (const id of ['content://media/1', '/storage/audio.mp3', null, 'G'.repeat(64)]) {
+    const track = {id};
+    assert.equal((await plugin.resolvePlayback(track)).type, 'unavailable');
+    assert.equal((await plugin.lyrics(track, host)).lines.length, 0);
+    assert.equal(await plugin.isFavorite(track, host), false);
+    await assert.rejects(plugin.setFavorite(track, true, host), /Invalid indexed track/);
+    assert.equal((await plugin.uiAction({entry:'recognize', page:'recognize', control:'do_recognize', scope:{type:'track', id}}, host)).refresh, false);
+  }
+  assert.equal((await plugin.uiAction({entry:'recognize', page:'recognize', control:'do_scan'}, host)).refresh, false);
+  assert.equal((await plugin.uiAction({entry:'scan', control:'do_recognize', scope:{type:'track', id:'a'.repeat(64)}}, host)).refresh, false);
+});

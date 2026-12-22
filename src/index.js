@@ -1,25 +1,29 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 const scanSummary = ({total, added, updated, removed, incompleteSources}) =>
   `共 ${total} 首（新增 ${added} / 更新 ${updated} / 移除 ${removed}）${incompleteSources > 0 ? `；${incompleteSources} 个来源暂不可读，已保留原记录` : ''}`;
+const indexedTrack = id => typeof id === 'string' && /^[a-f0-9]{64}$/.test(id);
 globalThis.meloxPlugin = {
   async search(query, page, pageSize, host) {
     return host.localMedia.search(query.trim(), page, pageSize);
   },
   async lyrics(track, host) {
+    if (!indexedTrack(track?.id)) return { lines: [] };
     return host.localMedia?.lyrics ? host.localMedia.lyrics(track.id) : { lines: [] };
   },
   async isFavorite(track, host) {
+    if (!indexedTrack(track?.id)) return false;
     return host.localMedia.isFavorite(track.id);
   },
   async setFavorite(track, favorite, host) {
+    if (!indexedTrack(track?.id)) throw new Error('Invalid indexed track');
     await host.localMedia.setFavorite(track.id, favorite);
   },
   async resolvePlayback(track) {
-    if (typeof track.id !== 'string' || !/^[a-f0-9]{64}$/.test(track.id)) return { type: 'unavailable' };
+    if (!indexedTrack(track?.id)) return { type: 'unavailable' };
     return { type: 'localTrack', id: track.id };
   },
   async uiPage(request, host) {
-    if (request.entry === 'recognize' && request.scope?.type === 'track') {
+    if (request.entry === 'recognize' && request.page === 'recognize' && request.scope?.type === 'track' && indexedTrack(request.scope.id)) {
       const saved = await host.storage.get(`recognize:${request.scope.id}`);
       return {
         title: '听歌识曲匹配',
@@ -56,7 +60,7 @@ globalThis.meloxPlugin = {
       await host.storage.set('last_scan', summary);
       return { message: `扫描完成：${summary}`, refresh: true };
     }
-    if (request.control === 'do_recognize' && request.scope?.type === 'track') {
+    if (request.control === 'do_recognize' && request.entry === 'recognize' && request.page === 'recognize' && request.scope?.type === 'track' && indexedTrack(request.scope.id)) {
       const result = await host.localMedia.recognize(request.scope.id);
       const summary = result?.matched
         ? `${result.title ?? '未知歌曲'} - ${result.artists ?? '未知歌手'}${result.album ? ` · ${result.album}` : ''}`
