@@ -96,8 +96,8 @@ function indexTrack(r) {
   return {id:r.fileKey,title:r.title,artists:[{name:r.artist}],...(r.album ? {album:{name:r.album}} : {}),
     ...(r.durationMs ? {durationMs:r.durationMs} : {})};
 }
-// indexRows is optional and invocation-bound. It is never selected as a retry after a V1 call.
-async function indexedRead(method,kind,detail,args,media) {
+// Scoped catalogRead is optional and invocation-bound. It is never selected as a retry after a V1 call.
+async function indexedRead(method,kind,detail,args,host) {
   const arity = method==='playlists' || method==='writablePlaylists' ? 2 : 3;
   localCheck(args.length===arity,'INVALID_ARGUMENT');
   const [page,pageSize]=args.slice(-2);
@@ -108,7 +108,9 @@ async function indexedRead(method,kind,detail,args,media) {
   let generation,total,summary,stamp,previous=-1;
   for(let offset=start;offset<stop;) {
     const limit=Math.min(32,stop-offset);
-    const v=await media.indexRows({offset,limit});
+    const reply=await host.catalogRead('local.index.rows.v1',{});
+    localCheck(reply && reply.status===200);
+    const v=reply.data;
     localCheck(v && typeof v==='object' && boundedText(v.generation,128) && /^[A-Za-z0-9_.:-]+$/.test(v.generation) && localCount(v.total));
     localCheck(v.offset===offset && Array.isArray(v.rows) && v.rows.length===Math.max(0,Math.min(limit,v.total-offset)));
     if (generation!==undefined) localCheck(generation===v.generation && total===v.total);
@@ -144,14 +146,15 @@ const indexedReads = {playlists:'playlist',writablePlaylists:'playlist',searchPl
 const v1 = {playlist:'playlist',album:'albums',artist:'artists'};
 for (const [method,kind] of Object.entries(indexedReads)) {
   meloxPlugin[method] = (...args) => {
-    const media=args.pop()?.localMedia;
-    if (!media) return localError('PERMISSION_DENIED');
-    if (media.indexRows===undefined) {
+    const host=args.pop(), media=host?.localMedia;
+    if (!host) return localError('PERMISSION_DENIED');
+    if (host.catalogRead===undefined) {
+      if (!media) return localError('PERMISSION_DENIED');
       if(typeof media[v1[kind]]!=='function') return localError('UNSUPPORTED_OPERATION');
       return media[v1[kind]]();
     }
-    if(typeof media.indexRows!=='function') return localError('CONFLICT');
-    return indexedRead(method,kind,method.endsWith('Detail'),args,media);
+    if(typeof host.catalogRead!=='function') return localError('CONFLICT');
+    return indexedRead(method,kind,method.endsWith('Detail'),args,host);
   };
 }
 const writes = {createPlaylist:1,renamePlaylist:2,deletePlaylist:1,addTrackToPlaylist:2,removePlaylistMember:2,movePlaylistMember:4};
