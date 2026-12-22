@@ -72,12 +72,88 @@ globalThis.meloxPlugin = {
   },
 };
 
-for (const method of ['playlists', 'writablePlaylists', 'searchPlaylists', 'playlistDetail', 'createPlaylist', 'renamePlaylist', 'deletePlaylist', 'addTrackToPlaylist', 'removePlaylistMember', 'movePlaylistMember']) {
-  meloxPlugin[method] = (...args) => args.at(-1).localMedia.playlist();
+const localError = code => { throw {code}; };
+const localCheck = (ok, code='CONFLICT') => { if (!ok) localError(code); };
+const boundedText = (value, n) => typeof value==='string' && value.length>0 && value.length<=n;
+const localCount = n => Number.isInteger(n) && n>=0 && n<=2147483647;
+const localListId = id => typeof id==='string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id) && id!=='melox_unified_favorites';
+function indexSummary(kind,r) {
+  localCheck(r && typeof r==='object' && !Array.isArray(r));
+  localCheck((kind==='playlist' ? localListId(r.id) : indexedTrack(r.id)) && localCount(r.count));
+  if (kind==='artist') {
+    localCheck(boundedText(r.name,512) && (r.albumCount===undefined || localCount(r.albumCount)));
+    return {id:r.id,name:r.name,songCount:r.count,...(r.albumCount ? {albumCount:r.albumCount} : {})};
+  }
+  localCheck(boundedText(r.name,4096));
+  if (kind==='playlist') return {id:r.id,title:r.name,trackCount:r.count,isEditable:true};
+  localCheck(Array.isArray(r.artists) && r.artists.length<=16 && r.artists.every(a=>boundedText(a,512)));
+  return {id:r.id,title:r.name,trackCount:r.count,...(r.artists.length ? {artists:r.artists.map(name=>({name}))} : {})};
 }
-for (const method of ['searchAlbums', 'albumDetail']) {
-  meloxPlugin[method] = (...args) => args.at(-1).localMedia.albums();
+function indexTrack(r) {
+  localCheck(r && indexedTrack(r.fileKey) && boundedText(r.title,512) && boundedText(r.artist,256));
+  localCheck(r.album===undefined || boundedText(r.album,256));
+  localCheck(r.durationMs===undefined || Number.isInteger(r.durationMs) && r.durationMs>0 && r.durationMs<=86400000);
+  return {id:r.fileKey,title:r.title,artists:[{name:r.artist}],...(r.album ? {album:{name:r.album}} : {}),
+    ...(r.durationMs ? {durationMs:r.durationMs} : {})};
 }
-for (const method of ['searchArtists', 'artistDetail']) {
-  meloxPlugin[method] = (...args) => args.at(-1).localMedia.artists();
+// indexRows is optional and invocation-bound. It is never selected as a retry after a V1 call.
+async function indexedRead(method,kind,detail,args,media) {
+  const arity = method==='playlists' || method==='writablePlaylists' ? 2 : 3;
+  localCheck(args.length===arity,'INVALID_ARGUMENT');
+  const [page,pageSize]=args.slice(-2);
+  localCheck(Number.isInteger(page)&&page>0&&page<=2147483647&&Number.isInteger(pageSize)&&pageSize>=1&&pageSize<=100,'INVALID_ARGUMENT');
+  if(detail) localCheck(kind==='playlist'?localListId(args[0]):indexedTrack(args[0]),'INVALID_ARGUMENT');
+  else if(arity===3) localCheck(typeof args[0]==='string'&&args[0].length<=1024,'INVALID_ARGUMENT');
+  const start=(page-1)*pageSize, stop=start+pageSize, items=[], memberIds=[], ids=new Set();
+  let generation,total,summary,stamp,previous=-1;
+  for(let offset=start;offset<stop;) {
+    const limit=Math.min(32,stop-offset);
+    const v=await media.indexRows({offset,limit});
+    localCheck(v && typeof v==='object' && boundedText(v.generation,128) && /^[A-Za-z0-9_.:-]+$/.test(v.generation) && localCount(v.total));
+    localCheck(v.offset===offset && Array.isArray(v.rows) && v.rows.length===Math.max(0,Math.min(limit,v.total-offset)));
+    if (generation!==undefined) localCheck(generation===v.generation && total===v.total);
+    generation=v.generation; total=v.total;
+    if (detail) {
+      const candidate=indexSummary(kind,v.summary);
+      localCheck(candidate.id===args[0] && (kind==='artist'?candidate.songCount:candidate.trackCount)===total);
+      if (summary) localCheck(JSON.stringify(candidate)===JSON.stringify(summary));
+      summary=candidate;
+      if (kind==='playlist') {
+        localCheck(indexedTrack(v.memberStamp) && (stamp===undefined || stamp===v.memberStamp));
+        stamp=v.memberStamp;
+      }
+    }
+    for(const r of v.rows) {
+      if(!detail) {
+        const dto=indexSummary(kind,r);localCheck(!ids.has(dto.id));ids.add(dto.id);items.push(dto);
+      } else {
+        const dto=indexTrack(r);items.push(dto);
+        if(kind==='playlist') {
+          localCheck(localCount(r.position)&&r.position>previous); previous=r.position;memberIds.push(stamp+':'+r.position);
+        }
+      }
+    }
+    offset+=limit;
+    if (offset>=total) break;
+  }
+  const result={items,page,pageSize,total,hasMore:start+items.length<total};
+  return detail?{summary,tracks:result,...(kind==='playlist'?{memberIds}:{})}:result;
+}
+const indexedReads = {playlists:'playlist',writablePlaylists:'playlist',searchPlaylists:'playlist',playlistDetail:'playlist',
+  searchAlbums:'album',albumDetail:'album',searchArtists:'artist',artistDetail:'artist'};
+const v1 = {playlist:'playlist',album:'albums',artist:'artists'};
+for (const [method,kind] of Object.entries(indexedReads)) {
+  meloxPlugin[method] = (...args) => {
+    const media=args.pop()?.localMedia;
+    if (!media) return localError('PERMISSION_DENIED');
+    if (media.indexRows===undefined) {
+      if(typeof media[v1[kind]]!=='function') return localError('UNSUPPORTED_OPERATION');
+      return media[v1[kind]]();
+    }
+    if(typeof media.indexRows!=='function') return localError('CONFLICT');
+    return indexedRead(method,kind,method.endsWith('Detail'),args,media);
+  };
+}
+for(const method of ['createPlaylist','renamePlaylist','deletePlaylist','addTrackToPlaylist','removePlaylistMember','movePlaylistMember']) {
+  meloxPlugin[method]=(...args)=>args.at(-1).localMedia.playlist();
 }
