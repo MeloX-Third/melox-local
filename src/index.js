@@ -154,6 +154,71 @@ for (const [method,kind] of Object.entries(indexedReads)) {
     return indexedRead(method,kind,method.endsWith('Detail'),args,media);
   };
 }
-for(const method of ['createPlaylist','renamePlaylist','deletePlaylist','addTrackToPlaylist','removePlaylistMember','movePlaylistMember']) {
-  meloxPlugin[method]=(...args)=>args.at(-1).localMedia.playlist();
+const writes = {createPlaylist:1,renamePlaylist:2,deletePlaylist:1,addTrackToPlaylist:2,removePlaylistMember:2,movePlaylistMember:4};
+function localMember(value) {
+  if(indexedTrack(value)) return {fileKey:value}; // compatibility alias; broker must prove it occurs exactly once.
+  const m=typeof value==='string' && /^([0-9a-f]{64}):(0|[1-9][0-9]{0,9})$/.exec(value);
+  localCheck(m && localCount(Number(m[2])),'INVALID_ARGUMENT');
+  return {stamp:m[1],position:Number(m[2])};
+}
+function mutationIntent(method,args) {
+  localCheck(args.length===writes[method],'INVALID_ARGUMENT');
+  const intent={method};
+  if(method!=='createPlaylist') {
+    intent.playlistId=args[method==='addTrackToPlaylist'?1:0];localCheck(localListId(intent.playlistId),'INVALID_ARGUMENT');
+  }
+  if(method==='createPlaylist'||method==='renamePlaylist') {
+    const name=args.at(-1);localCheck(typeof name==='string' && boundedText(name.trim(),4096),'INVALID_ARGUMENT');
+    intent.name=name.trim();
+  }
+  if(method==='addTrackToPlaylist') {
+    const track=args[0];
+    localCheck(indexedTrack(track?.id) && [track.source,track.sourceId].every(v=>v===undefined || v==='local' || v==='org.melox.local'),'INVALID_ARGUMENT');
+    intent.fileKey=track.id;
+  }
+  if(method==='removePlaylistMember'||method==='movePlaylistMember') intent.member=localMember(args[1]);
+  if(method==='movePlaylistMember') {
+    intent.anchor=localMember(args[2]);localCheck(args[1]!==args[2] && typeof args[3]==='boolean','INVALID_ARGUMENT');
+    localCheck(!intent.member.stamp || !intent.anchor.stamp || intent.member.stamp===intent.anchor.stamp);
+    intent.before=args[3];
+  }
+  return intent;
+}
+const opaque = x=>boundedText(x,128) && /^[A-Za-z0-9_.:-]+$/.test(x);
+async function writeIndex(media,method,args) {
+  // No writes during preparation. No saved leases, no implicit retries or fallback after selection.
+  const intent=mutationIntent(method,args);
+  const report=await media.indexMutation({phase:'prepare',intent});
+  localCheck(report && opaque(report.lease) && opaque(report.generation));
+  if(intent.member) {
+    const refs=intent.anchor?[intent.member,intent.anchor]:[intent.member];
+    localCheck(indexedTrack(report.memberStamp) && localCount(report.memberCount) &&
+      Array.isArray(report.positions) && report.positions.length===refs.length);
+    refs.forEach((ref,i)=>{
+      const pos=report.positions[i];localCheck(localCount(pos) && pos<report.memberCount);
+      if(ref.stamp) localCheck(ref.stamp===report.memberStamp && ref.position===pos);
+    });
+    if(intent.anchor) localCheck(report.positions[0]!==report.positions[1],'INVALID_ARGUMENT');
+  }
+  const {lease,generation}=report;
+  const receipt=await media.indexMutation({phase:'commit',lease,generation,intent});
+  localCheck(receipt && receipt.lease===lease && receipt.generation===generation && receipt.method===method && receipt.committed===true);
+  if(method==='createPlaylist') {
+    const result=indexSummary('playlist',receipt.created);
+    localCheck(result.title===intent.name && result.trackCount===0);return result;
+  }
+  localCheck(receipt.playlistId===intent.playlistId);
+  return null;
+}
+for(const method of Object.keys(writes)) {
+  meloxPlugin[method]=(...args)=>{
+    const media=args.pop()?.localMedia;
+    if(!media) return localError('PERMISSION_DENIED');
+    if(media.indexMutation===undefined) {
+      if(typeof media.playlist!=='function') return localError('UNSUPPORTED_OPERATION');
+      return media.playlist();
+    }
+    if(typeof media.indexMutation!=='function') return localError('CONFLICT');
+    return writeIndex(media,method,args);
+  };
 }
