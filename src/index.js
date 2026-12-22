@@ -176,7 +176,7 @@ function mutationIntent(method,args) {
   }
   if(method==='addTrackToPlaylist') {
     const track=args[0];
-    localCheck(indexedTrack(track?.id) && [track.source,track.sourceId].every(v=>v===undefined || v==='local' || v==='org.melox.local'),'INVALID_ARGUMENT');
+    localCheck(indexedTrack(track?.id) && [track.source,track.sourceId].every(v=>v===undefined || v==='local' || v==='org.melox.local' || v==='plugin:org.melox.local'),'INVALID_ARGUMENT');
     intent.fileKey=track.id;
   }
   if(method==='removePlaylistMember'||method==='movePlaylistMember') intent.member=localMember(args[1]);

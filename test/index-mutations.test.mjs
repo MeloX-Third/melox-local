@@ -50,3 +50,10 @@ test('ambiguous write/receipt never retries or reports success',async()=>{
  const f=fake((q,r)=>{if(q.phase==='commit') r.created.name='different';});
  await assert.rejects(p.createPlaylist('NEW',f));assert.equal(f.calls.length,2);
 });
+
+test('host trackJson canonical local source is accepted but no sibling plugin can publish an add',async()=>{
+ const h=fake();await p.addTrackToPlaylist({source:'plugin:org.melox.local',id:key},'old',h);
+ assert.equal(h.calls[1].intent.fileKey,key);
+ const other=fake();await assert.rejects(p.addTrackToPlaylist({source:'plugin:org.melox.other',id:key},'old',other),{code:'INVALID_ARGUMENT'});
+ assert.equal(other.calls.length,0);
+});
